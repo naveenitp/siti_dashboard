@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SITI Cable Task Manager</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root{--bg:#0b1020;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.1);--tx:#e8ecf8;--mu:#8c96b3;--ac:#5b8cff;
 --New:#3b82f6;--Open:#a855f7;--Assigned:#06b6d4;--In-Progress:#f97316;--On-Hold:#94a3b8;--Testing:#eab308;--Completed:#22c55e;--Cancelled:#ef4444}
@@ -63,9 +62,10 @@ button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:
 
 <div class="modal" id="mSettings"><div class="box">
   <h2>Settings</h2>
-  <p style="color:var(--mu)">Create an OAuth Web Client ID in Google Cloud Console (enable Google Sheets API and Drive API, add this site's URL under Authorized JavaScript origins), then paste it here.</p>
-  <label>Google OAuth Client ID<input id="cid" style="width:100%"></label>
-  <div class="acts" style="margin-top:14px"><button class="dan" id="reset">Clear all data</button><button id="signout">Disconnect</button><button class="pri" id="saveSet">Save and connect</button><button data-close>Close</button></div>
+  <p style="color:var(--mu)">Deploy the included Code.gs as an Apps Script web app (Execute as: Me, Access: Anyone), then paste its URL and the key you set in the script.</p>
+  <label>Web app URL<input id="surl" style="width:100%" placeholder="https://script.google.com/macros/s/.../exec"></label>
+  <label>Secret key<input id="skey" type="password" style="width:100%"></label>
+  <div class="acts" style="margin-top:14px"><button class="dan" id="reset">Clear all data</button><button id="signout">Forget connection</button><button class="pri" id="saveSet">Save and connect</button><button data-close>Close</button></div>
 </div></div>
 
 <div class="modal" id="mPick"><div class="box">
@@ -96,27 +96,26 @@ const FIELDS=[["ticketId","Ticket ID",["ticket id","ticket","id","ticket no"]],[
 const DATEF=["created","assigned","start","due","done","updated"];
 const $=s=>document.querySelector(s);
 const S=load();
-function load(){try{return JSON.parse(localStorage.getItem("siti")||"")}catch(e){return{cid:"",sheets:{},tasks:[],sel:"all",sync:null}}}
+function load(){try{return JSON.parse(localStorage.getItem("siti")||"")}catch(e){return{url:"",key:"",sheets:{},tasks:[],sel:"all",sync:null}}}
 function save(){try{localStorage.setItem("siti",JSON.stringify(S))}catch(e){toast("Could not save data in this browser",1)}}
-let token=null,tokClient=null,pending=null,drag=null,tabsCache=null;
+let drag=null;
 
 function toast(m,bad){const t=document.createElement("div");t.className="toast"+(bad?" bad":"");t.textContent=m;$("#toasts").append(t);setTimeout(()=>t.remove(),bad?6000:3000)}
 const open=id=>$(id).classList.add("show"),close=id=>$(id).classList.remove("show");
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest(".modal").classList.remove("show"));
 
-/* ---------- Google auth + API ---------- */
-function auth(){return new Promise((res,rej)=>{
-  if(token&&token.exp>Date.now()+30000)return res(token.v);
-  if(!S.cid){open("#mSettings");return rej(new Error("Add your Google OAuth Client ID in Settings first"))}
-  if(!window.google||!google.accounts){return rej(new Error("Google sign-in library did not load. Check your connection."))}
-  tokClient=google.accounts.oauth2.initTokenClient({client_id:S.cid,scope:"https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.metadata.readonly",
-    callback:r=>{if(r.error)return rej(new Error(r.error));token={v:r.access_token,exp:Date.now()+r.expires_in*1000};status();res(token.v)}});
-  tokClient.requestAccessToken({prompt:token?"":"consent"});
-})}
-async function api(url,opt={}){const t=await auth();const r=await fetch(url,{...opt,headers:{Authorization:"Bearer "+t,"Content-Type":"application/json"}});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error?.message||("Request failed "+r.status));return j}
-const SH="https://sheets.googleapis.com/v4/spreadsheets/";
-function status(){const on=token&&token.exp>Date.now();$("#dot").className="dot"+(on?" on":"");$("#conn").textContent=on?"Connected to Google Sheets":"Not connected";
+/* ---------- Apps Script backend (no Google sign-in) ---------- */
+let online=false;
+async function api(action,p={},post=false){
+  if(!S.url||!S.key){open("#mSettings");throw new Error("Add your Apps Script URL and key in Settings first")}
+  let r;
+  try{r=post?await fetch(S.url,{method:"POST",body:JSON.stringify({key:S.key,action,...p})}):await fetch(S.url+"?"+new URLSearchParams({key:S.key,action,...p}))}
+  catch(e){online=false;status();throw new Error("Could not reach the Apps Script web app. Check the URL and that access is set to Anyone.")}
+  const j=await r.json().catch(()=>null);
+  if(!j){online=false;status();throw new Error("Unexpected response. Redeploy the script as a web app with access set to Anyone.")}
+  if(j.error)throw new Error(j.error);
+  online=true;status();return j}
+function status(){$("#dot").className="dot"+(online?" on":"");$("#conn").textContent=online?"Connected to Google Sheets":"Not connected";
   $("#sync").textContent=S.sync?"Last synced "+new Date(S.sync).toLocaleTimeString():"Never synced"}
 const colL=i=>{let s="";i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
 const q=n=>"'"+n.replace(/'/g,"''")+"'";
@@ -124,17 +123,17 @@ const q=n=>"'"+n.replace(/'/g,"''")+"'";
 /* ---------- Pick + import ---------- */
 let cur=null;
 $("#pick").onclick=async()=>{open("#mPick");$("#tabsWrap").hidden=true;$("#doImport").hidden=true;await listFiles()};
-async function listFiles(){try{const j=await api("https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedTime desc&fields=files(id,name)&q="+encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"));
+async function listFiles(){try{const j=await api("files");
   $("#files").innerHTML="";(j.files||[]).forEach(f=>{const d=document.createElement("div");d.textContent=f.name;d.dataset.n=f.name.toLowerCase();d.onclick=()=>chooseFile(f.id,f.name);$("#files").append(d)})}catch(e){toast(e.message,1)}}
 $("#pq").oninput=e=>{const v=e.target.value.trim(),m=v.match(/\/d\/([\w-]+)/);if(m){chooseFile(m[1],"Spreadsheet");return}
   document.querySelectorAll("#files div").forEach(d=>d.hidden=!d.dataset.n.includes(v.toLowerCase()))};
-async function chooseFile(id,name){try{const j=await api(SH+id+"?fields=properties.title,sheets.properties");cur={id,name:j.properties.title,tabs:j.sheets.map(s=>s.properties.title)};
-  $("#tabs").innerHTML="";cur.tabs.forEach(t=>{const d=document.createElement("div");d.innerHTML='<label><input type="checkbox" value="'+t.replace(/"/g,"&quot;")+'"> </label>';d.firstChild.append(document.createTextNode(t));d.onclick=null;$("#tabs").append(d)});
+async function chooseFile(id,name){try{const j=await api("tabs",{id});cur={id,name:j.title,tabs:j.tabs};
+  $("#tabs").innerHTML="";cur.tabs.forEach(t=>{const d=document.createElement("div");d.innerHTML='<label><input type="checkbox" value="'+t.replace(/"/g,"&quot;")+'"> </label>';d.firstChild.append(document.createTextNode(t));$("#tabs").append(d)});
   $("#tabsWrap").hidden=false;$("#doImport").hidden=false}catch(e){toast(e.message,1)}}
 $("#doImport").onclick=async()=>{const tabs=[...document.querySelectorAll("#tabs input:checked")].map(c=>c.value);if(!tabs.length)return toast("Select at least one worksheet",1);
   close("#mPick");for(const t of tabs){const key=cur.id+"|"+t;S.sheets[key]=S.sheets[key]||{id:cur.id,tab:t,file:cur.name,map:null};await importSheet(key)}};
 
-async function readSheet(key){const sh=S.sheets[key];const j=await api(SH+sh.id+"/values/"+encodeURIComponent(q(sh.tab))+"?valueRenderOption=FORMATTED_VALUE");return j.values||[]}
+async function readSheet(key){const sh=S.sheets[key];const j=await api("values",{id:sh.id,tab:sh.tab});return j.values||[]}
 async function importSheet(key){try{const sh=S.sheets[key],rows=await readSheet(key);if(!rows.length)return toast(sh.tab+" is empty",1);
   sh.headers=rows[0].map(h=>String(h).trim());
   if(!sh.map)sh.map=autoMap(sh.headers);
@@ -153,17 +152,17 @@ function showMap(key){const sh=S.sheets[key];$("#mapT").textContent="Map columns
   $("#mapOk").onclick=async()=>{try{const m={};let n=sh.headers.length;const adds=[];document.querySelectorAll("#mapGrid select").forEach(s=>{const k=s.dataset.k;
       if(s.value==="new"){m[k]=n++;adds.push(FIELDS.find(f=>f[0]===k)[1])}else m[k]=s.value===""?null:+s.value});
     if(m.title==null||m.status==null)return toast("Title and Status must be mapped",1);
-    if(adds.length){await api(SH+sh.id+"/values/"+encodeURIComponent(q(sh.tab)+"!"+colL(sh.headers.length)+"1")+"?valueInputOption=RAW",{method:"PUT",body:JSON.stringify({values:[adds]})});sh.headers.push(...adds)}
+    if(adds.length){await api("update",{id:sh.id,tab:sh.tab,cells:adds.map((h,i)=>({a1:colL(sh.headers.length+i)+"1",value:h}))},true);sh.headers.push(...adds)}
     sh.map=m;sh.mapped=true;save();close("#mMap");importSheet(key)}catch(e){toast(e.message,1)}};
   open("#mMap")}
 
 /* ---------- Write back ---------- */
-async function writeTask(t,fields){const sh=S.sheets[t._k];const stamp=sh.map.updated!=null;const now=new Date().toISOString().slice(0,16).replace("T"," ");
-  const data=[];fields.forEach(f=>{if(sh.map[f]==null)return;data.push({range:q(sh.tab)+"!"+colL(sh.map[f])+t._row,values:[[t[f]]]})});
-  if(stamp&&!fields.includes("updated")){t.updated=now;data.push({range:q(sh.tab)+"!"+colL(sh.map.updated)+t._row,values:[[now]]})}
-  if(!data.length)throw new Error("No mapped column for this field. Map it in Settings, then re-import.");
-  const r=await api(SH+sh.id+"/values:batchUpdate",{method:"POST",body:JSON.stringify({valueInputOption:"USER_ENTERED",data})});
-  if(!r.totalUpdatedCells)throw new Error("Google Sheets did not confirm the update");
+async function writeTask(t,fields){const sh=S.sheets[t._k];const now=new Date().toISOString().slice(0,16).replace("T"," ");
+  const cells=[];fields.forEach(f=>{if(sh.map[f]!=null)cells.push({a1:colL(sh.map[f])+t._row,value:t[f]})});
+  if(sh.map.updated!=null&&!fields.includes("updated")){t.updated=now;cells.push({a1:colL(sh.map.updated)+t._row,value:now})}
+  if(!cells.length)throw new Error("No mapped column for this field. Map it in Settings, then re-import.");
+  const r=await api("update",{id:sh.id,tab:sh.tab,cells},true);
+  if(r.updated!==cells.length)throw new Error("Google Sheets did not confirm the update");
   S.sync=Date.now();status()}
 
 /* ---------- Render ---------- */
@@ -218,9 +217,9 @@ function notif(){const n=S.tasks.filter(t=>remain(t)[1]==="late").length;$("#nb"
 $("#bell").onclick=()=>{const l=S.tasks.filter(t=>remain(t)[1]==="late");toast(l.length?l.length+" tasks are due today or overdue: "+l.slice(0,3).map(t=>t.ticketId||t.title).join(", ")+(l.length>3?"…":""):"Nothing is overdue")};
 $("#refresh").onclick=async()=>{const ks=Object.keys(S.sheets);if(!ks.length)return toast("Select a spreadsheet first",1);for(const k of ks)await importSheet(k)};
 $("#q").oninput=render;$("#sheetSel").onchange=e=>{S.sel=e.target.value;save();render()};
-$("#settings").onclick=()=>{$("#cid").value=S.cid||"";open("#mSettings")};
-$("#saveSet").onclick=async()=>{S.cid=$("#cid").value.trim();save();token=null;close("#mSettings");try{await auth();toast("Connected to Google")}catch(e){toast(e.message,1)}};
-$("#signout").onclick=()=>{if(token&&window.google)google.accounts.oauth2.revoke(token.v);token=null;status();toast("Disconnected. Your tasks stay on this device.")};
+$("#settings").onclick=()=>{$("#surl").value=S.url||"";$("#skey").value=S.key||"";open("#mSettings")};
+$("#saveSet").onclick=async()=>{S.url=$("#surl").value.trim();S.key=$("#skey").value.trim();save();try{await api("ping");close("#mSettings");toast("Connected to Google Sheets")}catch(e){toast(e.message,1)}};
+$("#signout").onclick=()=>{S.url="";S.key="";save();online=false;status();$("#surl").value="";$("#skey").value="";toast("Connection removed. Your tasks stay on this device.")};
 $("#reset").onclick=()=>{if(confirm("Clear all imported tasks, mappings and settings from this browser? Your Google Sheets are not changed.")){localStorage.removeItem("siti");location.reload()}};
 status();render();
 </script>
