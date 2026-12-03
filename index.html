@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SITI Cable Task Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--bg:#0b1020;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.1);--tx:#e8ecf8;--mu:#8c96b3;--ac:#5b8cff;
+--New:#3b82f6;--Open:#a855f7;--Assigned:#06b6d4;--In-Progress:#f97316;--On-Hold:#94a3b8;--Testing:#eab308;--Completed:#22c55e;--Cancelled:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;font:14px Inter,system-ui,sans-serif;color:var(--tx);background:radial-gradient(900px 500px at 10% -10%,#1d2a5c,transparent),radial-gradient(800px 500px at 100% 0,#2a1650,transparent),var(--bg);min-height:100vh}
+h1,h2,h3{font-family:Sora,sans-serif;margin:0}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);backdrop-filter:blur(14px);position:sticky;top:0;z-index:5;background:rgba(11,16,32,.7)}
+.logo{font:700 17px Sora;margin-right:auto}.logo span{color:var(--ac)}
+input,select,textarea,button{font:inherit;color:var(--tx);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+select option{background:#151b33}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#fff}button.dan{border-color:#ef4444;color:#fca5a5}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.dot{width:9px;height:9px;border-radius:50%;background:#ef4444;display:inline-block;margin-right:6px}.dot.on{background:#22c55e;box-shadow:0 0 8px #22c55e}
+#sync{color:var(--mu);font-size:12px}
+.board{display:flex;gap:12px;padding:16px;overflow-x:auto;align-items:flex-start;min-height:70vh}
+.col{flex:0 0 280px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;backdrop-filter:blur(10px);min-height:200px}
+.col.over{border-color:var(--ac);background:rgba(91,140,255,.1)}
+.col h3{font-size:13px;display:flex;justify-content:space-between;padding:4px 6px 10px}
+.card{background:rgba(20,27,52,.85);border:1px solid var(--line);border-left:4px solid var(--c,#888);border-radius:12px;padding:11px;margin-bottom:9px;cursor:grab;box-shadow:0 6px 18px rgba(0,0,0,.3);transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-2px)}.card.drag{opacity:.4}
+.card.flash{animation:fl 1.4s}@keyframes fl{0%{box-shadow:0 0 0 3px var(--c),0 0 24px var(--c);transform:scale(1.03)}100%{box-shadow:0 6px 18px rgba(0,0,0,.3)}}
+.card.pend::after{content:"Syncing…";position:absolute}.card.err{border-color:#ef4444}
+.row{display:flex;justify-content:space-between;gap:6px;align-items:center;font-size:12px;color:var(--mu)}
+.tid{font:600 12px Sora;color:var(--c)}.ttl{margin:6px 0 3px;font-weight:500;font-size:14px}.desc{color:var(--mu);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pill{padding:2px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line)}
+.p-Critical{color:#fca5a5;border-color:#ef4444}.p-High{color:#fdba74;border-color:#f97316}.p-Medium{color:#fde047;border-color:#eab308}.p-Low{color:#86efac;border-color:#22c55e}
+.late{color:#fca5a5}.ok{color:#86efac}
+.dates{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;margin-top:7px;font-size:11px;color:var(--mu)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:20;padding:14px}
+.modal.show{display:flex}.box{background:#121936;border:1px solid var(--line);border-radius:18px;padding:20px;width:min(640px,100%);max-height:90vh;overflow:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}.grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu)}.grid .full{grid-column:1/-1}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.list{max-height:240px;overflow:auto;margin:10px 0}.list div{padding:8px;border-radius:8px;cursor:pointer}.list div:hover{background:var(--panel)}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:30}
+.toast{background:#142040;border:1px solid var(--line);border-left:4px solid #22c55e;padding:10px 14px;border-radius:10px;animation:up .25s}.toast.bad{border-left-color:#ef4444}
+@keyframes up{from{transform:translateY(10px);opacity:0}}
+.empty{margin:60px auto;text-align:center;color:var(--mu);max-width:420px}
+@media(max-width:600px){.grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">SITI Cable <span>Task Manager</span></div>
+  <span><i class="dot" id="dot"></i><span id="conn">Not connected</span></span>
+  <span id="sync">Never synced</span>
+  <select id="sheetSel" title="Worksheet"></select>
+  <input id="q" type="search" placeholder="Search tasks" aria-label="Search">
+  <button id="refresh" title="Re-import from Google Sheets">Refresh</button>
+  <button id="pick" class="pri">Select spreadsheet</button>
+  <button id="bell" title="Notifications">🔔 <span id="nb">0</span></button>
+  <button id="settings" title="Settings">⚙</button>
+</header>
+<main><div class="board" id="board"></div></main>
+
+<div class="modal" id="mSettings"><div class="box">
+  <h2>Settings</h2>
+  <p style="color:var(--mu)">Create an OAuth Web Client ID in Google Cloud Console (enable Google Sheets API and Drive API, add this site's URL under Authorized JavaScript origins), then paste it here.</p>
+  <label>Google OAuth Client ID<input id="cid" style="width:100%"></label>
+  <div class="acts" style="margin-top:14px"><button class="dan" id="reset">Clear all data</button><button id="signout">Disconnect</button><button class="pri" id="saveSet">Save and connect</button><button data-close>Close</button></div>
+</div></div>
+
+<div class="modal" id="mPick"><div class="box">
+  <h2>Select spreadsheet</h2>
+  <input id="pq" placeholder="Search your spreadsheets, or paste a spreadsheet link" style="width:100%">
+  <div class="list" id="files"></div>
+  <div id="tabsWrap" hidden><h3>Worksheets to import</h3><div class="list" id="tabs"></div></div>
+  <div class="acts"><button class="pri" id="doImport" hidden>Import selected</button><button data-close>Close</button></div>
+</div></div>
+
+<div class="modal" id="mMap"><div class="box">
+  <h2 id="mapT">Map columns</h2>
+  <p style="color:var(--mu)">Match each field to a column in your sheet. Choose “Create new column” to add one.</p>
+  <div class="grid" id="mapGrid"></div>
+  <div class="acts"><button class="pri" id="mapOk">Save mapping and import</button><button data-close>Cancel</button></div>
+</div></div>
+
+<div class="modal" id="mTask"><div class="box">
+  <h2 id="tT">Task</h2><div class="grid" id="tGrid"></div>
+  <div class="acts"><button class="pri" id="tSave">Save to Google Sheet</button><button data-close>Close</button></div>
+</div></div>
+<div id="toasts"></div>
+
+<script>
+const STATUSES=["New","Open","Assigned","In Progress","On Hold","Testing","Completed"],ALL=[...STATUSES,"Cancelled"];
+const PRI=["Critical","High","Medium","Low"];
+const FIELDS=[["ticketId","Ticket ID",["ticket id","ticket","id","ticket no"]],["client","Client Name",["client name","client","customer","customer name"]],["clientId","Client ID",["client id","customer id"]],["title","Request / Issue Title",["title","issue","request","subject","request / issue title","issue title"]],["desc","Description",["description","details","detail"]],["category","Category",["category","type"]],["priority","Priority",["priority","severity"]],["status","Status",["status","state"]],["dev","Developer Assigned",["developer assigned","developer","assigned to","assignee","dev"]],["created","Created Date",["created date","created","date created","date"]],["assigned","Assigned Date",["assigned date","date assigned"]],["start","Start Date",["start date","started","start"]],["due","Due Date",["due date","deadline","due","target date"]],["done","Completion Date",["completion date","completed date","completed on","closed date"]],["remarks","Remarks",["remarks","notes","comments","remark"]],["updated","Last Updated",["last updated","updated","modified","last modified"]]];
+const DATEF=["created","assigned","start","due","done","updated"];
+const $=s=>document.querySelector(s);
+const S=load();
+function load(){try{return JSON.parse(localStorage.getItem("siti")||"")}catch(e){return{cid:"",sheets:{},tasks:[],sel:"all",sync:null}}}
+function save(){try{localStorage.setItem("siti",JSON.stringify(S))}catch(e){toast("Could not save data in this browser",1)}}
+let token=null,tokClient=null,pending=null,drag=null,tabsCache=null;
+
+function toast(m,bad){const t=document.createElement("div");t.className="toast"+(bad?" bad":"");t.textContent=m;$("#toasts").append(t);setTimeout(()=>t.remove(),bad?6000:3000)}
+const open=id=>$(id).classList.add("show"),close=id=>$(id).classList.remove("show");
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest(".modal").classList.remove("show"));
+
+/* ---------- Google auth + API ---------- */
+function auth(){return new Promise((res,rej)=>{
+  if(token&&token.exp>Date.now()+30000)return res(token.v);
+  if(!S.cid){open("#mSettings");return rej(new Error("Add your Google OAuth Client ID in Settings first"))}
+  if(!window.google||!google.accounts){return rej(new Error("Google sign-in library did not load. Check your connection."))}
+  tokClient=google.accounts.oauth2.initTokenClient({client_id:S.cid,scope:"https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.metadata.readonly",
+    callback:r=>{if(r.error)return rej(new Error(r.error));token={v:r.access_token,exp:Date.now()+r.expires_in*1000};status();res(token.v)}});
+  tokClient.requestAccessToken({prompt:token?"":"consent"});
+})}
+async function api(url,opt={}){const t=await auth();const r=await fetch(url,{...opt,headers:{Authorization:"Bearer "+t,"Content-Type":"application/json"}});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error?.message||("Request failed "+r.status));return j}
+const SH="https://sheets.googleapis.com/v4/spreadsheets/";
+function status(){const on=token&&token.exp>Date.now();$("#dot").className="dot"+(on?" on":"");$("#conn").textContent=on?"Connected to Google Sheets":"Not connected";
+  $("#sync").textContent=S.sync?"Last synced "+new Date(S.sync).toLocaleTimeString():"Never synced"}
+const colL=i=>{let s="";i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+const q=n=>"'"+n.replace(/'/g,"''")+"'";
+
+/* ---------- Pick + import ---------- */
+let cur=null;
+$("#pick").onclick=async()=>{open("#mPick");$("#tabsWrap").hidden=true;$("#doImport").hidden=true;await listFiles()};
+async function listFiles(){try{const j=await api("https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedTime desc&fields=files(id,name)&q="+encodeURIComponent("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"));
+  $("#files").innerHTML="";(j.files||[]).forEach(f=>{const d=document.createElement("div");d.textContent=f.name;d.dataset.n=f.name.toLowerCase();d.onclick=()=>chooseFile(f.id,f.name);$("#files").append(d)})}catch(e){toast(e.message,1)}}
+$("#pq").oninput=e=>{const v=e.target.value.trim(),m=v.match(/\/d\/([\w-]+)/);if(m){chooseFile(m[1],"Spreadsheet");return}
+  document.querySelectorAll("#files div").forEach(d=>d.hidden=!d.dataset.n.includes(v.toLowerCase()))};
+async function chooseFile(id,name){try{const j=await api(SH+id+"?fields=properties.title,sheets.properties");cur={id,name:j.properties.title,tabs:j.sheets.map(s=>s.properties.title)};
+  $("#tabs").innerHTML="";cur.tabs.forEach(t=>{const d=document.createElement("div");d.innerHTML='<label><input type="checkbox" value="'+t.replace(/"/g,"&quot;")+'"> </label>';d.firstChild.append(document.createTextNode(t));d.onclick=null;$("#tabs").append(d)});
+  $("#tabsWrap").hidden=false;$("#doImport").hidden=false}catch(e){toast(e.message,1)}}
+$("#doImport").onclick=async()=>{const tabs=[...document.querySelectorAll("#tabs input:checked")].map(c=>c.value);if(!tabs.length)return toast("Select at least one worksheet",1);
+  close("#mPick");for(const t of tabs){const key=cur.id+"|"+t;S.sheets[key]=S.sheets[key]||{id:cur.id,tab:t,file:cur.name,map:null};await importSheet(key)}};
+
+async function readSheet(key){const sh=S.sheets[key];const j=await api(SH+sh.id+"/values/"+encodeURIComponent(q(sh.tab))+"?valueRenderOption=FORMATTED_VALUE");return j.values||[]}
+async function importSheet(key){try{const sh=S.sheets[key],rows=await readSheet(key);if(!rows.length)return toast(sh.tab+" is empty",1);
+  sh.headers=rows[0].map(h=>String(h).trim());
+  if(!sh.map)sh.map=autoMap(sh.headers);
+  const need=FIELDS.filter(f=>["ticketId","title","status"].includes(f[0])&&sh.map[f[0]]==null);
+  if(need.length||!sh.mapped){return showMap(key)}
+  S.tasks=S.tasks.filter(t=>t._k!==key).concat(rows.slice(1).map((r,i)=>toTask(key,r,i+2,sh.map)).filter(t=>t.title||t.ticketId));
+  S.sync=Date.now();S.sel=S.sel==="all"?"all":S.sel;save();render();status();toast("Imported "+sh.tab)}catch(e){toast(e.message,1)}}
+function autoMap(h){const m={};const low=h.map(x=>x.toLowerCase());FIELDS.forEach(([k,,al])=>{let i=-1;for(const a of al){i=low.indexOf(a);if(i>-1)break}m[k]=i>-1?i:null});return m}
+function toTask(k,r,row,map){const t={_k:k,_row:row,_sync:true};FIELDS.forEach(([f])=>t[f]=map[f]!=null?(r[map[f]]||""):"");t.status=normStatus(t.status);t.priority=normPri(t.priority);return t}
+const normStatus=s=>ALL.find(x=>x.toLowerCase().replace(/[\s-]/g,"")===String(s).toLowerCase().replace(/[\s-]/g,""))||"New";
+const normPri=s=>PRI.find(x=>x.toLowerCase()===String(s).toLowerCase().trim())||(s?s:"Medium");
+function showMap(key){const sh=S.sheets[key];$("#mapT").textContent="Map columns: "+sh.tab;const g=$("#mapGrid");g.innerHTML="";
+  FIELDS.forEach(([k,l])=>{const lb=document.createElement("label");lb.textContent=l;const s=document.createElement("select");s.dataset.k=k;
+    s.innerHTML='<option value="">Not used</option><option value="new">Create new column</option>'+sh.headers.map((h,i)=>'<option value="'+i+'">'+(h||"(blank)")+"</option>").join("");
+    s.value=sh.map[k]!=null?sh.map[k]:"";lb.append(s);g.append(lb)});
+  $("#mapOk").onclick=async()=>{try{const m={};let n=sh.headers.length;const adds=[];document.querySelectorAll("#mapGrid select").forEach(s=>{const k=s.dataset.k;
+      if(s.value==="new"){m[k]=n++;adds.push(FIELDS.find(f=>f[0]===k)[1])}else m[k]=s.value===""?null:+s.value});
+    if(m.title==null||m.status==null)return toast("Title and Status must be mapped",1);
+    if(adds.length){await api(SH+sh.id+"/values/"+encodeURIComponent(q(sh.tab)+"!"+colL(sh.headers.length)+"1")+"?valueInputOption=RAW",{method:"PUT",body:JSON.stringify({values:[adds]})});sh.headers.push(...adds)}
+    sh.map=m;sh.mapped=true;save();close("#mMap");importSheet(key)}catch(e){toast(e.message,1)}};
+  open("#mMap")}
+
+/* ---------- Write back ---------- */
+async function writeTask(t,fields){const sh=S.sheets[t._k];const stamp=sh.map.updated!=null;const now=new Date().toISOString().slice(0,16).replace("T"," ");
+  const data=[];fields.forEach(f=>{if(sh.map[f]==null)return;data.push({range:q(sh.tab)+"!"+colL(sh.map[f])+t._row,values:[[t[f]]]})});
+  if(stamp&&!fields.includes("updated")){t.updated=now;data.push({range:q(sh.tab)+"!"+colL(sh.map.updated)+t._row,values:[[now]]})}
+  if(!data.length)throw new Error("No mapped column for this field. Map it in Settings, then re-import.");
+  const r=await api(SH+sh.id+"/values:batchUpdate",{method:"POST",body:JSON.stringify({valueInputOption:"USER_ENTERED",data})});
+  if(!r.totalUpdatedCells)throw new Error("Google Sheets did not confirm the update");
+  S.sync=Date.now();status()}
+
+/* ---------- Render ---------- */
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const pd=s=>{const d=new Date(s);return isNaN(d)?null:d};
+function remain(t){if(t.status==="Completed"||t.status==="Cancelled")return["",""];const d=pd(t.due);if(!d)return["No due date",""];const n=Math.round((d-today())/864e5);
+  return n<0?[Math.abs(n)+" days overdue","late"]:n===0?["Due today","late"]:[n+" days left","ok"]}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function visible(){const v=$("#q").value.toLowerCase(),sel=$("#sheetSel").value||"all";
+  return S.tasks.filter(t=>(sel==="all"||t._k===sel)&&(!v||Object.values(t).join(" ").toLowerCase().includes(v)))}
+function render(){const sel=$("#sheetSel"),old=sel.value||S.sel||"all";sel.innerHTML='<option value="all">All worksheets</option>'+Object.entries(S.sheets).map(([k,s])=>'<option value="'+esc(k)+'">'+esc(s.file+" / "+s.tab)+"</option>").join("");sel.value=S.sheets[old]?old:"all";
+  const b=$("#board");b.innerHTML="";const ts=visible();
+  if(!S.tasks.length){b.innerHTML='<div class="empty"><h2>No tasks yet</h2><p>Connect Google Sheets and choose a spreadsheet. Each row becomes a card here.</p></div>';notif();return}
+  const cols=ts.some(t=>t.status==="Cancelled")?ALL:STATUSES;
+  cols.forEach(s=>{const c=document.createElement("section");c.className="col";c.dataset.s=s;const list=ts.filter(t=>t.status===s);
+    c.innerHTML='<h3 style="color:var(--'+s.replace(" ","-")+')"><span>'+s+'</span><span>'+list.length+"</span></h3>";
+    c.ondragover=e=>{e.preventDefault();c.classList.add("over")};c.ondragleave=()=>c.classList.remove("over");
+    c.ondrop=e=>{e.preventDefault();c.classList.remove("over");if(drag)move(drag,s)};
+    list.forEach(t=>c.append(card(t)));b.append(c)});notif()}
+function card(t){const e=document.createElement("article");e.className="card";e.draggable=true;e.id="c"+t._k.length+"_"+t._row+"_"+hash(t._k);e.style.setProperty("--c","var(--"+t.status.replace(" ","-")+")");
+  const [r,cl]=remain(t);
+  e.innerHTML='<div class="row"><span class="tid">'+esc(t.ticketId||"—")+'</span><span class="pill p-'+esc(t.priority)+'">'+esc(t.priority)+'</span></div>'+
+  '<div class="ttl">'+esc(t.title)+'</div><div class="row" style="justify-content:flex-start">'+esc(t.client)+'</div><div class="desc">'+esc(t.desc)+'</div>'+
+  '<div class="dates"><span>Created: '+esc(t.created||"—")+'</span><span>Start: '+esc(t.start||"—")+'</span><span>Due: '+esc(t.due||"—")+'</span><span>Done: '+esc(t.done||"—")+'</span></div>'+
+  '<div class="row" style="margin-top:8px"><span>'+esc(t.dev||"Unassigned")+'</span><b class="'+cl+'">'+r+'</b></div>'+
+  '<div class="row" style="margin-top:4px"><span>'+esc(t.status)+'</span><span>'+(t._sync?"Synced":"Not synced")+(t.updated?" · "+esc(t.updated):"")+'</span></div>';
+  e.ondragstart=()=>{drag=t;e.classList.add("drag")};e.ondragend=()=>{e.classList.remove("drag");drag=null};e.onclick=()=>edit(t);
+  if(t._flash){e.classList.add("flash");delete t._flash}return e}
+const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+async function move(t,s){if(t.status===s)return;const old={status:t.status,done:t.done};t.status=s;t._sync=false;
+  if(s==="Completed"&&!t.done)t.done=new Date().toISOString().slice(0,10);
+  render();
+  try{await writeTask(t,["status","done"]);t._sync=true;t._flash=true;save();render();toast(t.ticketId+" moved to "+s+" and saved to Google Sheets")}
+  catch(e){t.status=old.status;t.done=old.done;t._sync=true;render();toast("Not saved: "+e.message+" The card is back in "+old.status+".",1)}}
+
+/* ---------- Edit ---------- */
+let editing=null;
+function edit(t){editing=t;$("#tT").textContent=(t.ticketId||"Task")+" · "+t.client;const g=$("#tGrid");g.innerHTML="";
+  FIELDS.forEach(([k,l])=>{if(k==="updated")return;const lb=document.createElement("label");lb.textContent=l;let i;
+    if(k==="status"){i=document.createElement("select");i.innerHTML=ALL.map(x=>"<option>"+x+"</option>").join("")}
+    else if(k==="priority"){i=document.createElement("select");i.innerHTML=PRI.map(x=>"<option>"+x+"</option>").join("")}
+    else if(k==="desc"||k==="remarks"){i=document.createElement("textarea");i.rows=3;lb.className="full"}
+    else i=document.createElement("input");
+    i.dataset.k=k;i.value=t[k]||"";lb.append(i);g.append(lb)});open("#mTask")}
+$("#tSave").onclick=async()=>{const t=editing,ch=[],old={};document.querySelectorAll("#tGrid [data-k]").forEach(i=>{const k=i.dataset.k;if((t[k]||"")!==i.value){old[k]=t[k];t[k]=i.value;ch.push(k)}});
+  if(!ch.length)return close("#mTask");
+  try{await writeTask(t,ch);t._sync=true;t._flash=true;save();close("#mTask");render();toast("Saved to Google Sheets")}
+  catch(e){Object.assign(t,old);toast("Not saved: "+e.message,1)}};
+
+/* ---------- Misc ---------- */
+function notif(){const n=S.tasks.filter(t=>remain(t)[1]==="late").length;$("#nb").textContent=n}
+$("#bell").onclick=()=>{const l=S.tasks.filter(t=>remain(t)[1]==="late");toast(l.length?l.length+" tasks are due today or overdue: "+l.slice(0,3).map(t=>t.ticketId||t.title).join(", ")+(l.length>3?"…":""):"Nothing is overdue")};
+$("#refresh").onclick=async()=>{const ks=Object.keys(S.sheets);if(!ks.length)return toast("Select a spreadsheet first",1);for(const k of ks)await importSheet(k)};
+$("#q").oninput=render;$("#sheetSel").onchange=e=>{S.sel=e.target.value;save();render()};
+$("#settings").onclick=()=>{$("#cid").value=S.cid||"";open("#mSettings")};
+$("#saveSet").onclick=async()=>{S.cid=$("#cid").value.trim();save();token=null;close("#mSettings");try{await auth();toast("Connected to Google")}catch(e){toast(e.message,1)}};
+$("#signout").onclick=()=>{if(token&&window.google)google.accounts.oauth2.revoke(token.v);token=null;status();toast("Disconnected. Your tasks stay on this device.")};
+$("#reset").onclick=()=>{if(confirm("Clear all imported tasks, mappings and settings from this browser? Your Google Sheets are not changed.")){localStorage.removeItem("siti");location.reload()}};
+status();render();
+</script>
+</body>
+</html>
